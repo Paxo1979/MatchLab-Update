@@ -1,0 +1,63 @@
+name: MatchLab Updater
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matchlab-cloud-storico
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.MATCHLAB_AUTO_UPDATE_ENABLED == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    environment: matchlab-cloud
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Validate release settings
+        env:
+          PRIVATE_REPOSITORY: ${{ vars.MATCHLAB_PRIVATE_REPOSITORY }}
+          PRIVATE_SHA: ${{ vars.MATCHLAB_PRIVATE_SHA }}
+        run: |
+          [[ "$PRIVATE_REPOSITORY" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "$PRIVATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - name: Fetch private release
+        env:
+          GH_TOKEN: ${{ secrets.MATCHLAB_PRIVATE_READ_TOKEN }}
+          PRIVATE_REPOSITORY: ${{ vars.MATCHLAB_PRIVATE_REPOSITORY }}
+          PRIVATE_SHA: ${{ vars.MATCHLAB_PRIVATE_SHA }}
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/matchlab-private"
+          if ! gh api "repos/$PRIVATE_REPOSITORY/tarball/$PRIVATE_SHA" 2>/dev/null |
+            tar -xz --strip-components=1 -C "$RUNNER_TEMP/matchlab-private" 2>/dev/null; then
+            echo "::error::Private release fetch failed"
+            exit 1
+          fi
+      - name: Install dependencies
+        run: |
+          cd "$RUNNER_TEMP/matchlab-private"
+          if ! { python3 -m venv "$RUNNER_TEMP/matchlab-venv" &&
+            "$RUNNER_TEMP/matchlab-venv/bin/python" -m pip install -r requirements.txt -r requirements-cloud.txt; } >/dev/null 2>&1; then
+            echo "::error::Dependency installation failed"
+            exit 1
+          fi
+      - name: Run cloud coordinator
+        env:
+          MATCHLAB_DB_DSN: ${{ secrets.MATCHLAB_DB_DSN }}
+          PITCHAPI_API_KEY: ${{ secrets.PITCHAPI_API_KEY }}
+          BZZOIRO_API_TOKEN: ${{ secrets.BZZOIRO_API_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/matchlab-private"
+          if ! "$RUNNER_TEMP/matchlab-venv/bin/python" -m scripts.matchlab_cloud_cycle >/dev/null 2>&1; then
+            echo "::error::MatchLab update failed"
+            exit 1
+          fi
