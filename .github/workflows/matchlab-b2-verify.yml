@@ -1,0 +1,64 @@
+name: MatchLab - verifica credenziali B2
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: matchlab-b2-verify
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'Paxo1979/MatchLab-Update' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: matchlab-cloud
+    timeout-minutes: 3
+    steps:
+      - name: Verifica autorizzazione B2 senza elencare o modificare oggetti
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from urllib.error import HTTPError, URLError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          key = os.environ.pop("B2_KEY_ID", "")
+          secret = os.environ.pop("B2_APPLICATION_KEY", "")
+          if not key or not secret:
+              raise SystemExit("B2: credenziali non disponibili all'ambiente")
+          credentials = base64.b64encode(f"{key}:{secret}".encode()).decode("ascii")
+          request = Request("https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
+                            headers={"Authorization": "Basic "+credentials})
+          try:
+              with build_opener(NoRedirect()).open(request, timeout=12) as response:
+                  payload = response.read(65537)
+              if len(payload) > 65536:
+                  raise ValueError
+              storage = json.loads(payload)["apiInfo"]["storageApi"]
+              allowed = storage["allowed"]
+              if not storage.get("authorizationToken"):
+                  raise ValueError
+              buckets = allowed.get("buckets")
+              caps = set(allowed["capabilities"])
+              prefix = allowed.get("namePrefix")
+              result = {
+                  "autenticazione": True,
+                  "bucket_unico": isinstance(buckets, list) and len(buckets) == 1,
+                  "prefisso_limitato": bool(prefix),
+                  "lettura": {"listFiles", "readFiles"} <= caps,
+                  "scrittura": "writeFiles" in caps,
+                  "permessi_amministrativi": bool(caps & {"deleteBuckets", "writeBuckets", "writeKeys", "deleteKeys", "bypassGovernance"}),
+              }
+          except HTTPError as exc:
+              raise SystemExit(f"B2: HTTP {exc.code}") from None
+          except (URLError, TimeoutError, ValueError, KeyError, TypeError):
+              raise SystemExit("B2: protocollo o trasporto non verificato") from None
+          print(json.dumps(result, sort_keys=True))
+          PY
