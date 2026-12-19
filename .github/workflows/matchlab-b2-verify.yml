@@ -55,6 +55,8 @@ jobs:
                   "prefisso_limitato": bool(prefix),
                   "lettura": {"listFiles", "readFiles"} <= caps,
                   "scrittura": "writeFiles" in caps,
+                  "creazione_chiavi": "writeKeys" in caps,
+                  "inventario_chiavi": "listKeys" in caps,
                   "permessi_amministrativi": bool(caps & {"deleteBuckets", "writeBuckets", "writeKeys", "deleteKeys", "bypassGovernance"}),
               }
           except HTTPError as exc:
