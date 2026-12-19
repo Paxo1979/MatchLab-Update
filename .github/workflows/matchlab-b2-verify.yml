@@ -41,9 +41,10 @@ jobs:
                   payload = response.read(65537)
               if len(payload) > 65536:
                   raise ValueError
-              storage = json.loads(payload)["apiInfo"]["storageApi"]
+              document = json.loads(payload)
+              storage = document["apiInfo"]["storageApi"]
               allowed = storage["allowed"]
-              if not storage.get("authorizationToken"):
+              if not document.get("authorizationToken"):
                   raise ValueError
               buckets = allowed.get("buckets")
               caps = set(allowed["capabilities"])
