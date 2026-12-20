@@ -1,6 +1,11 @@
 name: MatchLab - verifica credenziali B2
 on:
   workflow_dispatch:
+    inputs:
+      require_writer_scope:
+        description: Richiedi il profilo limitato del writer B2
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: matchlab-b2-verify
@@ -16,6 +21,7 @@ jobs:
         env:
           B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
           B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          REQUIRE_WRITER_SCOPE: ${{ inputs.require_writer_scope }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -57,6 +63,12 @@ jobs:
                   "scrittura": "writeFiles" in caps,
                   "creazione_chiavi": "writeKeys" in caps,
                   "inventario_chiavi": "listKeys" in caps,
+                  "profilo_writer_v3": (
+                      isinstance(buckets, list) and len(buckets) == 1
+                      and buckets[0].get("name") == "matchlab-pro-archivio-2026"
+                      and prefix == "matchlab/v1/objects/"
+                      and caps == {"listFiles", "readFiles", "writeFiles"}
+                  ),
                   "permessi_amministrativi": bool(caps & {"deleteBuckets", "writeBuckets", "writeKeys", "deleteKeys", "bypassGovernance"}),
               }
           except HTTPError as exc:
@@ -64,4 +76,6 @@ jobs:
           except (URLError, TimeoutError, ValueError, KeyError, TypeError):
               raise SystemExit("B2: protocollo o trasporto non verificato") from None
           print(json.dumps(result, sort_keys=True))
+          if os.environ.get("REQUIRE_WRITER_SCOPE") == "true" and not result["profilo_writer_v3"]:
+              raise SystemExit("B2: l'ambito della chiave non corrisponde al writer")
           PY
