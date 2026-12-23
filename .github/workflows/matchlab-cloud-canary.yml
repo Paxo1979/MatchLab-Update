@@ -1,0 +1,26 @@
+name: MatchLab cloud canary
+on:
+  push:
+    branches: ['test/matchlab-cloud-20261223-transport']
+    paths: ['.github/workflows/matchlab-cloud-canary.yml']
+permissions: {}
+jobs:
+  canary:
+    if: github.repository == 'Paxo1979/MatchLab-Update' && github.ref == 'refs/heads/test/matchlab-cloud-20261223-transport'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Local synthetic transaction
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import sqlite3
+          db = sqlite3.connect(":memory:")
+          db.execute("create table intents(id text primary key, digest text not null)")
+          identity = hashlib.sha256(b"synthetic matchlab item").hexdigest()
+          for _ in range(2):
+              db.execute("insert or ignore into intents values(?,?)", ("isolated",identity))
+          db.commit()
+          assert db.execute("select count(*) from intents").fetchone()==(1,)
+          print("Synthetic runner and transaction: OK")
+          PY
